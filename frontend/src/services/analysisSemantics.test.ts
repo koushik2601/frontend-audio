@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createAnalysisView, createOfflineAnalysis, normalizeDetectionResponse } from './analysisSemantics'
 import type { AudioValidation } from '../types'
 
-const validAudio: AudioValidation = { status: 'PASS', originalFormat: 'WAV', fileSizeBytes: 48000, sampleRateHz: 48000, channelCount: 2, durationSeconds: 3.25, sha256: 'a'.repeat(64), filterbankCompatibility: 'PASS' }
+const validAudio: AudioValidation = { status: 'PASS', originalFormat: 'WAV', fileSizeBytes: 48000, durationSeconds: 3.25 }
 const response = (authenticity = 'SPOOF') => ({
   request_id: 'run-42', model_version: 'checkpoint-epoch-3', processing_time_ms: 31.2,
   bona_fide_score: authenticity === 'BONA_FIDE' ? 0.8 : 0.2,

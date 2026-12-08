@@ -81,4 +81,20 @@ export function normalizeDetectionResponse(raw: unknown): AnalysisResponse['dete
 }
 
 export function createOfflineAnalysis(validation: AudioValidation): AnalysisViewResult { return { validation, detection: OFFLINE_DETECTION } }
-export function createAnalysisView(raw: unknown, validation: AudioValidation): AnalysisViewResult { return { validation, detection: normalizeDetectionResponse(raw) } }
+export function createAnalysisView(raw: unknown, validation: AudioValidation): AnalysisViewResult {
+  const root = recordOf(raw)
+  const metadata = recordOf(root?.audio_metadata)
+  const audioMetadata = metadata ? {
+    ...(text(metadata.filename) ? { filename: text(metadata.filename) } : {}),
+    ...(text(metadata.original_format) ? { original_format: text(metadata.original_format) } : {}),
+    ...(typeof metadata.file_size_bytes === 'number' && Number.isFinite(metadata.file_size_bytes) ? { file_size_bytes: metadata.file_size_bytes } : {}),
+    ...(typeof metadata.duration_seconds === 'number' && Number.isFinite(metadata.duration_seconds) ? { duration_seconds: metadata.duration_seconds } : {}),
+    ...(typeof metadata.sample_rate_hz === 'number' && Number.isFinite(metadata.sample_rate_hz) ? { sample_rate_hz: metadata.sample_rate_hz } : {}),
+    ...(typeof metadata.channel_count === 'number' && Number.isFinite(metadata.channel_count) ? { channel_count: metadata.channel_count } : {}),
+    ...(typeof metadata.prepared_sample_rate_hz === 'number' && Number.isFinite(metadata.prepared_sample_rate_hz) ? { prepared_sample_rate_hz: metadata.prepared_sample_rate_hz } : {}),
+    ...(typeof metadata.prepared_channels === 'number' && Number.isFinite(metadata.prepared_channels) ? { prepared_channels: metadata.prepared_channels } : {}),
+    ...(text(metadata.prepared_encoding) ? { prepared_encoding: text(metadata.prepared_encoding) } : {}),
+    ...(text(metadata.sha256_original) ? { sha256_original: text(metadata.sha256_original) } : {}),
+  } : undefined
+  return { validation, detection: normalizeDetectionResponse(raw), ...(audioMetadata ? { audioMetadata } : {}) }
+}

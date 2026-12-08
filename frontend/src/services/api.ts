@@ -1,7 +1,7 @@
-import type { AnalysisRecord, AnalysisViewResult, BackendHealth, ChatResponse } from '../types'
+import type { BackendHealth } from '../types'
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? ''
-const routes = { health: '/api/health', history: '/api/v1/analyses', analyze: '/api/analyze', chat: '/api/v1/chat' } as const
+const routes = { health: '/api/health', analyze: '/api/analyze' } as const
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!baseUrl) throw new Error('Backend URL is not configured. Set VITE_API_BASE_URL in frontend/.env.local.')
@@ -21,10 +21,6 @@ export const api = {
     const body = await request<{ status: string; model_loaded: boolean; device?: string | null; model?: BackendHealth['model']; error?: string | null }>(routes.health)
     return { status: body.status === 'online' ? 'connected' : 'unavailable', modelLoaded: body.model_loaded, device: body.device, model: body.model, error: body.error }
   },
-  async history(): Promise<AnalysisRecord[]> {
-    const body = await request<{ items: AnalysisRecord[] } | AnalysisRecord[]>(routes.history)
-    return Array.isArray(body) ? body : body.items
-  },
   analyze(file: File, onProgress?: (percent: number) => void): Promise<unknown> {
     if (!baseUrl) return Promise.reject(new Error('Backend URL is not configured. Set VITE_API_BASE_URL in frontend/.env.local.'))
     return new Promise((resolve, reject) => {
@@ -43,9 +39,6 @@ export const api = {
       }
       const form = new FormData(); form.append('file', file, file.name); xhr.send(form)
     })
-  },
-  chat(message: string, context?: AnalysisViewResult): Promise<ChatResponse> {
-    return request<ChatResponse>(routes.chat, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, context }) })
   },
 }
 

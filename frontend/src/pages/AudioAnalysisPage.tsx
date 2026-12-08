@@ -1,146 +1,80 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
-import { Activity, CircleAlert, FileAudio2, Upload, X } from 'lucide-react'
-import { AudioPreview } from '../components/AudioPreview'
+import { Activity, AlertCircle, AudioLines, FileAudio2, Upload, X } from 'lucide-react'
 import { api } from '../services/api'
-import { createAnalysisView, createOfflineAnalysis } from '../services/analysisSemantics'
+import { createAnalysisView } from '../services/analysisSemantics'
 import { getAudioFormat, MAX_AUDIO_FILE_BYTES } from '../services/audioDecoder'
-import { LFCC_TARGET_SAMPLE_RATE_HZ, validateAudioFile } from '../services/audioPreflight'
 import type { AnalysisViewResult, AudioValidation, BackendStatus } from '../types'
 
-const validAudio = (file: File) => Boolean(getAudioFormat(file)) && file.size > 0 && file.size <= MAX_AUDIO_FILE_BYTES
-const formatBytes = (bytes: number) => bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-
+const accepted = '.m4a,.wav,.wave,.flac,.mp3,.ogg,.aiff,.aif'
+const formatBytes = (bytes: number) => bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / 1048576).toFixed(1)} MB`
 type Props = { status: BackendStatus; modelLoaded: boolean; modelError: string | null; onResult: (result: AnalysisViewResult | null) => void }
 
 export default function AudioAnalysisPage({ status, modelLoaded, modelError, onResult }: Props) {
   const [file, setFile] = useState<File | null>(null)
-  const [validation, setValidation] = useState<AudioValidation | null>(null)
-  const [preprocessedFile, setPreprocessedFile] = useState<File | null>(null)
-  const [dragging, setDragging] = useState(false)
-  const [error, setError] = useState('')
   const [result, setResult] = useState<AnalysisViewResult | null>(null)
+  const [error, setError] = useState('')
+  const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
-  const [verified, setVerified] = useState(false)
-  const [attempted, setAttempted] = useState(false)
-  const [previewUrl, setPreviewUrl] = useState('')
-  const inputRef = useRef<HTMLInputElement>(null)
+  const [duration, setDuration] = useState<number | null>(null)
+  const input = useRef<HTMLInputElement>(null)
   const objectUrl = useRef('')
-
   useEffect(() => () => { if (objectUrl.current) URL.revokeObjectURL(objectUrl.current) }, [])
-  useEffect(() => {
-    if (!preprocessedFile) { setPreviewUrl(''); return }
-    const url = URL.createObjectURL(preprocessedFile)
-    setPreviewUrl(url)
-    return () => URL.revokeObjectURL(url)
-  }, [preprocessedFile])
-  useEffect(() => {
-    if (!file) { setValidation(null); return }
-    let active = true
-    setValidation(null)
-    void validateAudioFile(file).then(({ validation: next, preprocessedFile: converted }) => {
-      if (active) { setValidation(next); setPreprocessedFile(converted) }
-    }).catch((cause: unknown) => {
-      if (active) setError(cause instanceof Error ? cause.message : 'Audio decoding failed.')
-    })
-    return () => { active = false }
-  }, [file])
 
-  const selectFile = (candidate?: File) => {
+  const choose = (candidate?: File) => {
     if (!candidate) return
-    setError(''); setResult(null); setValidation(null); setPreprocessedFile(null); setVerified(false); setAttempted(false); onResult(null)
+    setError(''); setResult(null); onResult(null); setDuration(null)
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
     objectUrl.current = ''
-    if (!validAudio(candidate)) {
-      setFile(null)
-      setError(candidate.size === 0 ? 'The selected audio file is empty.' : candidate.size > MAX_AUDIO_FILE_BYTES ? 'This file exceeds the 50 MB limit.' : 'Choose an M4A, WAV, FLAC, MP3, OGG, or AIFF audio file.')
-      return
-    }
+    if (!getAudioFormat(candidate)) { setFile(null); setError('Choose an M4A, WAV, FLAC, MP3, OGG, or AIFF audio file.'); return }
+    if (candidate.size === 0) { setFile(null); setError('The selected audio file is empty.'); return }
+    if (candidate.size > MAX_AUDIO_FILE_BYTES) { setFile(null); setError('This file exceeds the 50 MB upload limit.'); return }
     objectUrl.current = URL.createObjectURL(candidate)
     setFile(candidate)
   }
-  const onDrop = (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); setDragging(false); selectFile(event.dataTransfer.files[0]) }
-  const onPick = (event: ChangeEvent<HTMLInputElement>) => { selectFile(event.target.files?.[0]); event.target.value = '' }
-  const clearFile = () => {
-    setFile(null); setValidation(null); setPreprocessedFile(null); setResult(null); setError(''); setVerified(false); setAttempted(false); onResult(null)
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
-    objectUrl.current = ''
-  }
-  const runInference = async () => {
-    if (!file || !validation || !preprocessedFile || validation.status !== 'PASS') return
-    setBusy(true); setError(''); setResult(null); setAttempted(true); setVerified(false); setUploadProgress(0)
+  const clear = () => { if (busy) return; if (objectUrl.current) URL.revokeObjectURL(objectUrl.current); objectUrl.current = ''; setFile(null); setDuration(null); setResult(null); setError(''); onResult(null) }
+  const analyze = async () => {
+    if (!file || busy) return
+    if (duration !== null && (duration <= 0 || duration > 60 * 60)) { setError('Audio duration must be greater than zero and no more than one hour.'); return }
+    setBusy(true); setError(''); setResult(null); setUploadProgress(0)
     try {
-      // Always upload the original recording; the backend performs its own canonical conversion.
-      const view = createAnalysisView(await api.analyze(file, setUploadProgress), validation)
-      setResult(view); setVerified(view.detection.status === 'AVAILABLE'); onResult(view)
-      if (view.detection.status !== 'AVAILABLE') setError('The analysis endpoint returned no model inference result.')
+      const response = await api.analyze(file, setUploadProgress)
+      const validation: AudioValidation = { status: 'PASS', originalFormat: getAudioFormat(file), fileSizeBytes: file.size, durationSeconds: duration }
+      const view = createAnalysisView(response, validation)
+      if (view.detection.status !== 'AVAILABLE') throw new Error('The backend completed without an available model result. Check model status and try again.')
+      setResult(view); onResult(view)
     } catch (cause) {
-      setResult(createOfflineAnalysis(validation)); onResult(null)
-      setError(cause instanceof Error ? cause.message : 'Inference request could not be completed.')
+      setError(cause instanceof Error ? cause.message : 'The inference request could not be completed.')
+      onResult(null)
     } finally { setBusy(false); setUploadProgress(null) }
   }
 
-  const detection = result?.detection.status === 'AVAILABLE' ? result.detection : null
-  const spoofScore = detection?.spoofScore
-  const genuineScore = detection?.bonaFideScore
-  const classification = detection ? detection.authenticity === 'BONA_FIDE' ? 'LIKELY GENUINE' : detection.authenticity === 'SPOOF' ? 'LIKELY AI' : 'INCONCLUSIVE' : result ? 'NOT ANALYSED' : '—'
-  const decision = detection ? detection.authenticity === 'BONA_FIDE' ? 'PASS' : detection.authenticity === 'SPOOF' ? 'FAIL' : 'REVIEW' : 'REVIEW'
-  const connection = verified ? 'INFERENCE VERIFIED' : attempted && !busy ? 'INFERENCE FAILED' : status === 'checking' ? 'CHECKING MODEL' : status === 'connected' && modelLoaded ? 'MODEL HEALTHY · INFERENCE UNVERIFIED' : 'MODEL UNAVAILABLE'
+  const detection = result?.detection
+  const classification = detection?.authenticity
+  const score = (value?: number) => typeof value === 'number' ? `${(value * 100).toFixed(2)}%` : '—'
+  const drop = (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); setDragging(false); choose(event.dataTransfer.files[0]) }
+  const pick = (event: ChangeEvent<HTMLInputElement>) => { choose(event.target.files?.[0]); event.target.value = '' }
 
-  return <section className="detection-page">
-    <header className="detection-header">
-      <div><p className="detection-kicker">A.U.D.I.O</p><h1>Voice detection</h1><p className="detection-platform">Federated Voice Threat Intelligence Platform</p></div>
-      <div className={`model-connection${verified ? ' verified' : ''}`} role="status"><span className={`status-dot ${verified ? 'connected' : status}`} />{connection}</div>
-    </header>
+  return <section className="detection-page" aria-labelledby="analysis-heading">
+    <header className="detection-header"><div><p className="detection-kicker">A.U.D.I.O · LOCAL INFERENCE</p><h1 id="analysis-heading">Analyze a voice recording</h1><p className="detection-platform">Select a file, preview it, then start analysis when you are ready.</p></div><div className="model-connection" role="status"><span className={`status-dot ${status === 'connected' && modelLoaded ? 'connected' : status === 'checking' ? 'checking' : 'unavailable'}`} />{status === 'checking' ? 'CHECKING BACKEND' : status === 'unavailable' ? 'BACKEND OFFLINE' : modelLoaded ? 'MODEL AVAILABLE' : 'MODEL UNAVAILABLE'}</div></header>
 
     <div className="detection-grid">
-      <section className="detection-panel upload-panel" aria-labelledby="upload-title">
-        <div className="panel-heading"><div><p className="detection-kicker">AUDIO INPUT</p><h2 id="upload-title">Upload a recording</h2></div></div>
-        {!file ? <div className={`detection-dropzone${dragging ? ' dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={onDrop} onClick={() => inputRef.current?.click()} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') inputRef.current?.click() }}>
-          <input ref={inputRef} type="file" accept=".m4a,.wav,.flac,.mp3,.ogg,.aiff,.aif,audio/mp4,audio/wav,audio/flac,audio/mpeg,audio/ogg,audio/aiff" onChange={onPick} hidden />
-          <span className="detection-upload-icon"><Upload size={20} /></span><strong>Choose or drop an audio file</strong><span>M4A · WAV · FLAC · MP3 · OGG · AIFF · up to 50 MB</span>
-        </div> : <div className="detection-selected"><div className="detection-file-row"><span className="detection-file-icon"><FileAudio2 size={19} /></span><div className="detection-file-meta"><strong title={file.name}>{file.name}</strong><span>{getAudioFormat(file)} · {formatBytes(file.size)}</span></div><button className="icon-button" aria-label="Remove recording" onClick={clearFile}><X size={16} /></button></div><AudioPreview file={preprocessedFile ?? file} /><audio src={previewUrl || objectUrl.current} preload="metadata" controls className="native-audio" /></div>}
-        {error && <p className="detection-error" role="alert"><CircleAlert size={16} />{error}</p>}
-        {modelError && status === 'connected' && !modelLoaded && <p className="detection-error" role="status">{modelError}</p>}
-        {file && <button className="button button-primary detection-run" disabled={!validation || !preprocessedFile || validation.status !== 'PASS' || busy} onClick={() => void runInference()}>
-          {busy ? <><Activity size={16} className="detection-spin" />{uploadProgress !== null && uploadProgress < 100 ? `Uploading · ${uploadProgress}%` : 'Running model inference…'}</> : 'Run Detection'}
-        </button>}
+      <section className="detection-panel upload-panel" aria-labelledby="upload-title"><div className="panel-heading"><div><p className="detection-kicker">AUDIO INPUT</p><h2 id="upload-title">Upload a recording</h2></div></div>
+        {!file ? <div className={`detection-dropzone${dragging ? ' dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={drop} onClick={() => input.current?.click()} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') input.current?.click() }}>
+          <input ref={input} type="file" accept={accepted} onChange={pick} hidden /><span className="detection-upload-icon"><Upload size={20} /></span><strong>Choose or drop an audio file</strong><span>M4A · WAV · FLAC · MP3 · OGG · AIFF · up to 50 MB</span>
+        </div> : <div className="detection-selected"><div className="detection-file-row"><span className="detection-file-icon"><FileAudio2 size={19} /></span><div className="detection-file-meta"><strong title={file.name}>{file.name}</strong><span>{getAudioFormat(file)} · {formatBytes(file.size)}{duration !== null ? ` · ${duration.toFixed(1)} sec` : ''}</span></div><button className="icon-button" aria-label="Remove recording" disabled={busy} onClick={clear}><X size={16} /></button></div><audio src={objectUrl.current} preload="metadata" controls className="native-audio" onLoadedMetadata={(event) => { const value = event.currentTarget.duration; setDuration(Number.isFinite(value) ? value : null) }} /><button className="button button-primary detection-run" disabled={busy} onClick={() => void analyze()}>{busy ? <><Activity size={16} className="detection-spin" />{uploadProgress !== null && uploadProgress < 100 ? `Uploading · ${uploadProgress}%` : 'Waiting for inference…'}</> : 'Analyze Audio'}</button><p className="upload-consent">The original file is sent to the configured backend only when you click Analyze Audio.</p></div>}
+        {error && <p className="detection-error" role="alert"><AlertCircle size={16} />{error}</p>}
+        {status === 'connected' && !modelLoaded && modelError && <p className="detection-error" role="status">{modelError}</p>}
+        <p className="upload-limit-note">Accepted formats and 50 MB limit are validated by the backend. Audio is converted and preprocessed server-side.</p>
       </section>
 
-      <section className="detection-panel result-panel" aria-labelledby="result-title" aria-live="polite">
-        <div className="panel-heading"><div><p className="detection-kicker">MODEL RESULT</p><h2 id="result-title">Detection summary</h2></div></div>
-        {busy ? <div className="detection-loading"><span className="progress-spinner" /><p>Uploading the original recording and waiting for model inference…</p></div> : <>
-          <div className="detection-score-grid">
-            <Score label="AI Voice Risk" value={spoofScore} />
-            <Score label="Genuine Voice Probability" value={genuineScore} />
-            <Score label="AI Voice Probability" value={spoofScore} />
-          </div>
-          <div className="detection-conclusion">
-            <div><span>Classification</span><strong className={detection ? `class-${detection.authenticity.toLowerCase()}` : ''}>{classification}</strong></div>
-            <div><span>Decision</span><strong className={`decision-${decision.toLowerCase()}`}>{decision}</strong></div>
-          </div>
-          <p className="detection-honesty">Model scores are estimates, not necessarily calibrated probabilities of fraud. A result is a screening signal, not proof of identity.</p>
-        </>}
+      <section className="detection-panel result-panel" aria-labelledby="result-title" aria-live="polite"><div className="panel-heading"><div><p className="detection-kicker">MODEL RESULT</p><h2 id="result-title">Detection summary</h2></div></div>
+        {busy ? <div className="detection-loading"><span className="progress-spinner" /><p>Uploading the original recording and waiting for actual model inference…</p></div> : detection ? <><div className={`result-class result-${classification?.toLowerCase()}`}><span>CLASSIFICATION</span><strong>{classification?.replace('_', ' ')}</strong></div><div className="detection-score-grid"><Score label="Bona fide score" value={detection.bonaFideScore} /><Score label="Spoof score" value={detection.spoofScore} /><Score label="Model confidence" value={detection.confidence} /></div><p className="detection-honesty">{classification === 'BONA_FIDE' ? 'The model estimates characteristics more consistent with bona fide speech.' : classification === 'SPOOF' ? 'The model estimates characteristics more associated with spoofed speech.' : 'Inconclusive — the model did not produce a decisive classification.'} These are experimental model estimates, not proof of identity or fraud.</p><details className="detection-diagnostics"><summary>Audio, model & window details</summary><div className="diagnostic-grid"><span>Filename</span><b>{result.audioMetadata?.filename ?? 'Not reported'}</b><span>File format</span><b>{result.audioMetadata?.original_format ?? 'Not reported'}</b><span>File size</span><b>{typeof result.audioMetadata?.file_size_bytes === 'number' ? formatBytes(result.audioMetadata.file_size_bytes) : 'Not reported'}</b><span>Duration</span><b>{typeof result.audioMetadata?.duration_seconds === 'number' ? `${result.audioMetadata.duration_seconds.toFixed(2)} s` : 'Not reported'}</b><span>Original sample rate</span><b>{typeof result.audioMetadata?.sample_rate_hz === 'number' ? `${result.audioMetadata.sample_rate_hz.toLocaleString()} Hz` : 'Not reported'}</b><span>Original channels</span><b>{result.audioMetadata?.channel_count ?? 'Not reported'}</b><span>Prepared format</span><b>{result.audioMetadata?.prepared_encoding ?? 'Not reported'}</b><span>Prepared audio</span><b>{result.audioMetadata?.prepared_sample_rate_hz ? `${result.audioMetadata.prepared_sample_rate_hz.toLocaleString()} Hz · ${result.audioMetadata.prepared_channels ?? '?'} channel(s)` : 'Not reported'}</b><span>Model</span><b>{detection.provenance?.modelName ?? 'Not reported'}</b><span>Model version</span><b>{detection.modelVersion ?? 'Not reported'}</b><span>Device</span><b>{detection.provenance?.device ?? 'Not reported'}</b><span>Processing time</span><b>{typeof detection.processingTimeMs === 'number' ? `${detection.processingTimeMs.toFixed(1)} ms` : 'Not reported'}</b><span>Inference ID</span><code>{detection.provenance?.inferenceId ?? 'Not reported'}</code><span>Checkpoint SHA-256</span><code>{detection.provenance?.checkpointSha256 ?? 'Not reported'}</code></div>
+          {detection.windowPredictions?.length ? <div className="window-diagnostics"><strong>Window predictions · actual backend scores</strong>{detection.windowPredictions.map((window) => <div className="window-score-row" key={window.windowIndex}><div><b>Window {window.windowIndex + 1}</b><span>{window.predictedClass.replace('_', ' ')}</span></div><div className="window-bar-track" title={`Bona fide ${score(window.bonaFideScore)}, spoof ${score(window.spoofScore)}`}><i style={{ width: score(window.spoofScore) }} /></div><small>Genuine {score(window.bonaFideScore)} · Spoof {score(window.spoofScore)}</small></div>)}</div> : null}</details></> : <div className="result-placeholder"><span className="result-placeholder-icon"><AudioLines size={23} /></span><strong>Your result will appear here</strong><p>Select an audio recording and start analysis. The interface never creates a sample prediction.</p></div>}
       </section>
     </div>
-
-    <details className="detection-diagnostics">
-      <summary>Advanced Diagnostics</summary>
-      {validation ? <div className="diagnostic-grid">
-        <span>Audio validation</span><b>{validation.status}</b><span>Original format</span><b>{validation.originalFormat ?? 'Unknown'}</b>
-        <span>Original duration</span><b>{validation.durationSeconds === null ? 'Unavailable' : `${validation.durationSeconds.toFixed(2)} s`}</b>
-        <span>Original sample rate</span><b>{validation.sampleRateHz ? `${validation.sampleRateHz.toLocaleString()} Hz` : 'Unavailable'}</b>
-        <span>Channels</span><b>{validation.channelCount ?? 'Unavailable'}</b><span>SHA-256 (original bytes)</span><code>{validation.sha256 ?? 'Unavailable'}</code>
-        <span>LFCC compatibility</span><b>{validation.filterbankCompatibility}</b><span>Prepared audio</span><b>Mono · {LFCC_TARGET_SAMPLE_RATE_HZ.toLocaleString()} Hz · PCM WAV</b>
-        <span>Inference status</span><b>{detection ? 'AVAILABLE' : attempted ? 'UNAVAILABLE' : 'NOT RUN'}</b>
-        {detection && <><span>Model version</span><b>{detection.modelVersion}</b><span>Processing time</span><b>{detection.processingTimeMs?.toFixed(1)} ms</b><span>Class mapping</span><code>{JSON.stringify(detection.provenance?.classMapping)}</code><span>Checkpoint SHA-256</span><code>{detection.provenance?.checkpointSha256}</code><span>Request ID</span><code>{detection.provenance?.inferenceId}</code><span>Device</span><b>{detection.provenance?.device ?? 'Not reported'}</b><span>Score aggregation</span><b>{detection.provenance?.scoreAggregation ?? 'Not reported'}</b></>}
-        {validation.message && <><span>Validation detail</span><b>{validation.message}</b></>}
-      </div> : <p className="diagnostic-empty">Select a file to inspect validation and preprocessing diagnostics.</p>}
-      {detection?.windowPredictions?.length ? <div className="window-diagnostics"><strong>Window-level logits and probabilities</strong><div className="window-diagnostics-head"><span>Window</span><span>Logits [bona fide, spoof]</span><span>Softmax scores [bona fide, spoof]</span><span>Class</span></div>{detection.windowPredictions.map((window) => <div className="window-diagnostics-row" key={window.windowIndex}><span>{window.windowIndex + 1}</span><code>[{window.logits.map((score) => score.toFixed(4)).join(', ')}]</code><code>[{window.bonaFideScore.toFixed(4)}, {window.spoofScore.toFixed(4)}]</code><b>{window.predictedClass}</b></div>)}</div> : null}
-    </details>
   </section>
 }
 
-function Score({ label, value }: { label: string; value?: number }) {
-  return <div className="detection-score"><span>{label}</span><strong>{typeof value === 'number' ? `${(value * 100).toFixed(2)}%` : '—'}</strong></div>
-}
+function Score({ label, value }: { label: string; value?: number }) { return <div className="detection-score"><span>{label}</span><strong>{scoreText(value)}</strong></div> }
+function scoreText(value?: number) { return typeof value === 'number' ? `${(value * 100).toFixed(2)}%` : '—' }

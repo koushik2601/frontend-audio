@@ -12,10 +12,11 @@ python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 
 The service loads `checkpoints/user_audio_human_plus_ai/best.pt` once at startup. Override it with `SONARA_CHECKPOINT_PATH`; choose a device with `SONARA_DEVICE` (`auto`, `cpu`, or a CUDA device). `GET /api/health` reports backend and model availability separately. `POST /api/analyze` accepts multipart field `file`, supports M4A/WAV/FLAC/MP3/OGG/AIFF, and enforces a 50 MB limit. It validates and converts the original recording to mono 16 kHz PCM WAV, then invokes `LocalVoicePredictor` using the checkpoint's embedded preprocessing configuration. Temporary source and conversion files are removed after analysis.
 
-For local Vite development, create `frontend/.env.local` with `VITE_API_BASE_URL=http://127.0.0.1:8000`, then run:
+For local Vite development, install the frontend dependencies and create `frontend/.env.local` with `VITE_API_BASE_URL=http://127.0.0.1:8000`, then run:
 
 ```powershell
 cd frontend
+npm ci
 npm run dev
 ```
 
@@ -27,9 +28,9 @@ This repository contains a locally trained, experimental voice anti-spoofing det
 
 - **Audio and features:** the local console capture uses sounddevice and a bounded in-memory ring; shared preprocessing validates/resamples and computes LFCCs with NumPy and SciPy. Avoid retaining raw audio by default.
 - **Model and training:** implement a new PyTorch classifier with random initialization; train from a documented real-versus-spoof dataset manifest and save model checkpoints and evaluation reports locally. No pretrained weights.
-- **Streaming and API:** a FastAPI backend accepts authenticated, bounded WebSocket audio frames, runs local inference, and returns per-window scores. Add transport security, input limits, session cleanup, and rate limits before real deployment.
+- **API:** the current FastAPI backend exposes local file inference at `POST /api/analyze` and service/model health at `GET /api/health`. It does not expose a browser WebSocket or live inference route.
 - **Risk and prevention:** combine calibrated model outputs over multiple windows with configurable policy thresholds; surface a risk score and alert. Keep any high-impact action human-confirmed; a score is not proof of fraud.
-- **User interface:** React and TypeScript, built with Vite, captures microphone audio only after user consent and displays session status, alerts, and recommended verification steps.
+- **User interface:** the React + TypeScript Vite app provides a purple cinematic landing page, local API/model status, and an explicit file upload flow.
 - **Validation:** unit and integration tests, subject/disjoint train-validation-test splits, threshold calibration, and reporting of false-accept and false-reject rates. Evaluate robustness and demographic performance before operational use.
 
 ## Initial directory layout
@@ -65,7 +66,7 @@ This repository contains a locally trained, experimental voice anti-spoofing det
 └── requirements.txt
 ```
 
-Directories are scaffolding only; application modules and the frontend package have not yet been generated.
+The frontend source, local inference API, model/training code, and synthetic unit/integration tests are present. Dataset, manifests, and trained checkpoint artifacts are not included.
 
 ## Environment observed
 
@@ -106,7 +107,7 @@ After a successful installation, capture the exact resolved Windows environment 
 
 If CUDA is unavailable, use CPU for initial development; do not assume the GPU will be used. A compatible GPU build and sufficient free VRAM must be confirmed before training.
 
-The frontend can later be initialized from `frontend/` with Vite's React + TypeScript template, followed by `npm install` and `npm run dev`. Backend, training, and test commands will be documented once their entry points are implemented.
+The frontend API contract and startup steps are documented in [frontend/README.md](frontend/README.md). The app displays the model's actual API result; it does not claim independent accuracy or provide a browser microphone inference feature.
 
 ## Data, evaluation, and privacy
 

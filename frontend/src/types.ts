@@ -6,7 +6,6 @@ export interface BackendHealth {
   model?: { name: string; version: string; checkpoint_sha256: string } | null
   error?: string | null
 }
-export type Classification = 'bona_fide' | 'spoof' | 'unknown'
 export type DetectionStatus = 'AVAILABLE' | 'UNAVAILABLE'
 export type Authenticity = 'BONA_FIDE' | 'SPOOF' | 'UNKNOWN'
 
@@ -14,12 +13,7 @@ export interface AudioValidation {
   status: 'PASS' | 'FAIL'
   originalFormat: 'M4A' | 'WAV' | 'FLAC' | 'MP3' | 'OGG' | 'AIFF' | null
   fileSizeBytes: number
-  sampleRateHz: number | null
-  channelCount: number | null
   durationSeconds: number | null
-  sha256: string | null
-  filterbankCompatibility: 'PASS' | 'FAIL'
-  message?: string
 }
 
 export interface InferenceProvenance {
@@ -44,6 +38,28 @@ export interface WindowPrediction {
 }
 
 export interface AnalysisResponse {
+  audio_metadata?: {
+    filename?: string
+    original_format?: string
+    file_size_bytes?: number
+    duration_seconds?: number
+    sample_rate_hz?: number
+    channel_count?: number
+    prepared_sample_rate_hz?: number
+    prepared_channels?: number
+    prepared_encoding?: string
+    sha256_original?: string
+  }
+  model_version?: string
+  processing_time_ms?: number
+  provenance?: InferenceProvenance
+  window_predictions?: Array<{
+    window_index: number
+    logits: [number, number]
+    bona_fide_score: number
+    spoof_score: number
+    predicted_class: Authenticity
+  }>
   detection: {
     status: DetectionStatus
     authenticity: Authenticity
@@ -62,16 +78,5 @@ export interface AnalysisResponse {
 export interface AnalysisViewResult {
   validation: AudioValidation
   detection: AnalysisResponse['detection']
+  audioMetadata?: AnalysisResponse['audio_metadata']
 }
-export interface AnalysisRecord {
-  id: string
-  created_at: string
-  source_name?: string
-  classification: Classification
-  risk_level?: 'low' | 'medium' | 'high' | 'unknown'
-  status: 'completed' | 'processing' | 'failed'
-  confidence?: number
-  explanation?: string
-}
-export interface ChatResponse { answer: string }
-export type PageKey = 'dashboard' | 'monitoring' | 'analysis' | 'history' | 'assistant' | 'settings'
