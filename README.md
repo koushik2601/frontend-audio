@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # A.U.D.I.O — AI-Driven Uncertainty and Detection for Impersonation Overwatch
 
 ## Federated Voice Threat Intelligence Platform
@@ -293,3 +294,7 @@ Use the unified pipeline from the repository root after placing authorized media
 ```
 
 FFmpeg is discovered in this order: `--ffmpeg <path>`, the `FFMPEG_PATH` environment variable, then system `PATH`; its `-version` command is checked before conversion. If FFmpeg is installed but not on `PATH`, set `$env:FFMPEG_PATH = "<full path to ffmpeg.exe>"` in PowerShell, or pass `--ffmpeg "<full path to ffmpeg.exe>"`. If Pyannote needs access to a model not already cached or otherwise accessible, set `HF_TOKEN` in the PowerShell environment. The token is read from the environment only and is never written to project files or printed. Pyannote is used only for speaker diarization. Running without local media prints a per-source `WAITING` report and does not change the manifest or metadata. Outputs are written to the manifest's MP3 and clip paths, with speaker turns under `PodcastDataset/diarization/` and clip QA/alignment in `PodcastDataset/clip_metadata.csv`.
+=======
+# mini_project_123
+mini project frontend
+>>>>>>> target/main
