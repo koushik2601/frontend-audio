@@ -1,10 +1,10 @@
 # A.U.D.I.O frontend
 
-Responsive React, TypeScript, Vite, and Tailwind frontend for the repository's local FastAPI audio inference API. The interface provides a cinematic purple landing page and an actual file upload analysis flow. It does not invent history, chat, or browser microphone inference endpoints.
+React, TypeScript, and Vite client for local file analysis, browser microphone inference, and SQLite-backed detection history.
 
 ## Run on Windows
 
-From the repository root, start the backend after installing Python requirements and making FFmpeg/ffprobe available:
+Start the backend from the repository root after installing Python requirements and making FFmpeg/ffprobe available:
 
 ```powershell
 python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
@@ -19,26 +19,30 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal. The environment example points at `http://127.0.0.1:8000`. Run `npm run build` for a production build and `npm test` for the existing isolated API-contract and result-semantics tests.
+The environment example points at `http://127.0.0.1:8000`. Run `npm run build` for a production build and `npm test` for frontend tests.
 
-## Backend integration
+## API routes
 
-`VITE_API_BASE_URL` sets the FastAPI origin. The API service uses only these verified routes:
-
-| Method and path | Contract |
+| Method and path | Behavior |
 | --- | --- |
-| `GET /api/health` | `status`, `model_loaded`, `device`, model name/version/checkpoint hash, and safe model load error |
-| `POST /api/analyze` | Multipart field `file`; backend accepts M4A/WAV/FLAC/MP3/OGG/AIFF up to 50 MiB |
+| `GET /api/health` | Reports service and checkpoint readiness separately. |
+| `POST /api/analyze` | Accepts multipart `file`; analyzes the original upload, then stores metadata. |
+| `WS /api/live` | Receives mono Float32LE frames and returns actual model predictions for each configured window. |
+| `GET /api/history` | Lists records with optional `classification`, `date_from`, `date_to`, `search`, `limit`, and `offset`. |
+| `GET /api/history/{detection_id}` | Returns one metadata record. |
+| `DELETE /api/history/{detection_id}` | Deletes one record. |
+| `DELETE /api/history` | Clears all history and returns the count deleted. |
 
-The browser sends the original file only after the user clicks **Analyze Audio**. The backend checks the extension, MIME/container, readability, size and duration; converts it to mono 16 kHz PCM WAV; and passes it through checkpoint-configured preprocessing. It removes temporary files after analysis. The frontend does not duplicate that preprocessing.
+The live WebSocket handshake starts with JSON `{ "type": "start", "sample_rate_hz": 48000, "channels": 1, "encoding": "float32le" }`. The browser's actual AudioContext sample rate is sent; the server validates it, converts each configured window through the same preprocessing used by training, and calls `LocalVoicePredictor`. Binary messages are little-endian float32 mono chunks no larger than one second. Control messages support `pause`, `resume`, and `stop`; pausing resets the rolling buffer so speech alerts are not analyzed as mic input. The browser displays window sequence, scores, quality, latency, model version, and whether metadata persistence succeeded. It requests microphone access only after **Start recording** and stops all tracks when capture ends.
 
-Results are displayed only when the response includes an available detection with consistent classification and scores, model/checkpoint/request provenance, model version, and processing time. Scores and window plots use the actual response values. Missing optional audio metadata stays unreported. A result is labeled as an experimental model estimate, never proof of identity or fraud.
+Voice alerts are optional, user-controlled browser text-to-speech. They are off unless previously enabled in the browser setting. A new SPOOF classification is spoken once, then capture resumes. Live scores remain experimental estimates, not proof of identity or fraud.
 
-Health polling runs every 15 seconds and reports backend and checkpoint readiness separately. Upload errors, including HTTP 422, 413, 503 and 500, are displayed from the API response. If no trained checkpoint is available at the configured path, the backend remains online but reports `model_loaded: false`; analysis returns HTTP 503.
+## History storage and privacy
 
-## Current limitations
+SQLite stores detection ID, UTC timestamp, classification, scores/confidence, model version, input source, processing duration, and the uploaded filename when available. It never stores microphone samples or uploaded recording bytes. The default database path is `data/processed/detection_history.sqlite3` (ignored by Git). Set `SONARA_HISTORY_DB` to use a different file. History stays on the backend host until deleted with the History page or DELETE routes.
 
-- The repository has no checkpoint file committed. Real inference requires a trained checkpoint at the configured path.
-- Repository evaluation documentation says an independent untouched test split is pending; the model has no independently validated accuracy claim.
-- The backend exposes no browser microphone inference, history, or chat routes. Those features are not presented as working frontend capabilities.
-- The supplied Figma screenshot was not available in the attached files, so the page follows the written purple/lavender cinematic visual direction.
+The browser sends the original uploaded file only after the user clicks **Analyze Audio**. The backend validates the extension, MIME/container, readability, size, and duration; converts it to mono 16 kHz PCM WAV; and applies checkpoint-configured preprocessing. Temporary upload/conversion files are removed after analysis.
+
+## Model availability
+
+The repository does not contain a trained checkpoint. Real predictions require one at `checkpoints/user_audio_human_plus_ai/best.pt` or a path configured with `SONARA_CHECKPOINT_PATH`. The independent untouched test split is pending, so the model has no independently validated accuracy claim.

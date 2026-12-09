@@ -13,6 +13,7 @@ from fastapi import UploadFile
 from starlette.middleware.cors import CORSMiddleware
 
 from backend.app.main import app, _checkpoint_path, analyze, health
+from backend.app.history import DetectionHistory
 from inference.predict import LocalVoicePredictor
 from inference.predict import ModelLoadError
 
@@ -30,11 +31,12 @@ def wav_bytes() -> bytes:
 
 
 @pytest.fixture(scope="module")
-def client():
+def client(tmp_path_factory):
     app.state.predictor = LocalVoicePredictor(_checkpoint_path())
     app.state.checkpoint_sha256 = __import__("hashlib").sha256(_checkpoint_path().read_bytes()).hexdigest()
     app.state.model_error = None
     app.state.predictor_lock = __import__("threading").Lock()
+    app.state.history_store = DetectionHistory(tmp_path_factory.mktemp("api-history") / "history.sqlite3")
     return True
 
 
@@ -53,6 +55,7 @@ def test_health_reports_loaded_checkpoint(client):
 def test_active_vite_origin_is_allowed_for_browser_api_calls():
     cors = next(middleware for middleware in app.user_middleware if middleware.cls is CORSMiddleware)
     assert "http://127.0.0.1:5174" in cors.kwargs["allow_origins"]
+    assert "DELETE" in cors.kwargs["allow_methods"]
 
 
 def test_missing_checkpoint_is_reported_as_model_load_error(tmp_path: Path):
@@ -142,3 +145,7 @@ def test_real_inference_for_wav_and_m4a(client, tmp_path: Path, format_name: str
     assert body["audio_metadata"]["prepared_channels"] == 1
     assert body["audio_metadata"]["prepared_encoding"] == "pcm_s16le"
     assert body["audio_metadata"]["sha256_original"] == __import__("hashlib").sha256(target.read_bytes()).hexdigest()
+    history = app.state.history_store.get(body["request_id"])
+    assert history is not None
+    assert history.input_source == "file_upload"
+    assert history.filename == target.name

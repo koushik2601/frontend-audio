@@ -54,4 +54,28 @@ describe('A.U.D.I.O API integration', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
     await expect(api.health()).rejects.toThrow('The A.U.D.I.O backend could not be reached.')
   })
+
+  it('queries, deletes, and clears persistent detection history', async () => {
+    const { api } = await loadApi()
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [], total: 0, limit: 10, offset: 0 }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ deleted: true, detection_id: 'id/with space' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ deleted: 3 }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await api.history({ classification: 'SPOOF', search: 'voice sample', limit: 10 })
+    await api.deleteHistoryItem('id/with space')
+    await api.clearHistory()
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:8000/api/history?classification=SPOOF&search=voice+sample&limit=10')
+    expect(fetchMock.mock.calls[1]).toMatchObject(['http://127.0.0.1:8000/api/history/id%2Fwith%20space', { method: 'DELETE' }])
+    expect(fetchMock.mock.calls[2]).toMatchObject(['http://127.0.0.1:8000/api/history', { method: 'DELETE' }])
+  })
+
+  it('builds a secure live WebSocket URL for an HTTPS backend', async () => {
+    const { liveWebSocketUrl } = await loadApi()
+    vi.stubEnv('VITE_API_BASE_URL', 'https://audio.example.test')
+    vi.resetModules()
+    const secureApi = await import('./api')
+    expect(secureApi.liveWebSocketUrl()).toBe('wss://audio.example.test/api/live')
+    expect(liveWebSocketUrl()).toBe('ws://127.0.0.1:8000/api/live')
+  })
 })

@@ -1,4 +1,5 @@
-<<<<<<< HEAD
+# frontend-audio
+
 # A.U.D.I.O — AI-Driven Uncertainty and Detection for Impersonation Overwatch
 
 ## Federated Voice Threat Intelligence Platform
@@ -21,7 +22,7 @@ npm ci
 npm run dev
 ```
 
-The frontend sends the original file only after the user requests inference. Scores and class results are emitted only when the actual predictor runs. Results are experimental; the development split informed checkpoint selection and there is no independent untouched test split. This API does not persist history or provide a chat endpoint.
+The frontend sends the original file only after the user requests inference. Browser live capture streams mono Float32 audio frames over `WS /api/live`; the backend creates model windows from the checkpoint's configured window and hop, runs the same predictor, and stores prediction metadata in SQLite. `GET /api/history` and related detail/delete routes provide persistent detection history. No recording bytes are stored. The API does not provide a chat endpoint.
 
 This repository contains a locally trained, experimental voice anti-spoofing detector and a local inference API. It does not depend on a hosted inference service or pretrained voice-detection model. The model has no independent untouched test split, so its returned estimates are not independently accuracy-validated and are not proof of identity or fraud.
 
@@ -29,9 +30,9 @@ This repository contains a locally trained, experimental voice anti-spoofing det
 
 - **Audio and features:** the local console capture uses sounddevice and a bounded in-memory ring; shared preprocessing validates/resamples and computes LFCCs with NumPy and SciPy. Avoid retaining raw audio by default.
 - **Model and training:** implement a new PyTorch classifier with random initialization; train from a documented real-versus-spoof dataset manifest and save model checkpoints and evaluation reports locally. No pretrained weights.
-- **API:** the current FastAPI backend exposes local file inference at `POST /api/analyze` and service/model health at `GET /api/health`. It does not expose a browser WebSocket or live inference route.
+- **API:** FastAPI exposes local file inference, bounded browser microphone streaming, health reporting, and SQLite-backed prediction metadata history.
 - **Risk and prevention:** combine calibrated model outputs over multiple windows with configurable policy thresholds; surface a risk score and alert. Keep any high-impact action human-confirmed; a score is not proof of fraud.
-- **User interface:** the React + TypeScript Vite app provides a purple cinematic landing page, local API/model status, and an explicit file upload flow.
+- **User interface:** the React + TypeScript Vite app provides a purple cinematic landing page, explicit file upload, browser live detection, optional voice alerts, and searchable persistent history.
 - **Validation:** unit and integration tests, subject/disjoint train-validation-test splits, threshold calibration, and reporting of false-accept and false-reject rates. Evaluate robustness and demographic performance before operational use.
 
 ## Initial directory layout
@@ -108,7 +109,7 @@ After a successful installation, capture the exact resolved Windows environment 
 
 If CUDA is unavailable, use CPU for initial development; do not assume the GPU will be used. A compatible GPU build and sufficient free VRAM must be confirmed before training.
 
-The frontend API contract and startup steps are documented in [frontend/README.md](frontend/README.md). The app displays the model's actual API result; it does not claim independent accuracy or provide a browser microphone inference feature.
+The frontend API contract and startup steps are documented in [frontend/README.md](frontend/README.md). The app displays only actual model predictions; it does not claim independent accuracy.
 
 ## Data, evaluation, and privacy
 
@@ -294,7 +295,3 @@ Use the unified pipeline from the repository root after placing authorized media
 ```
 
 FFmpeg is discovered in this order: `--ffmpeg <path>`, the `FFMPEG_PATH` environment variable, then system `PATH`; its `-version` command is checked before conversion. If FFmpeg is installed but not on `PATH`, set `$env:FFMPEG_PATH = "<full path to ffmpeg.exe>"` in PowerShell, or pass `--ffmpeg "<full path to ffmpeg.exe>"`. If Pyannote needs access to a model not already cached or otherwise accessible, set `HF_TOKEN` in the PowerShell environment. The token is read from the environment only and is never written to project files or printed. Pyannote is used only for speaker diarization. Running without local media prints a per-source `WAITING` report and does not change the manifest or metadata. Outputs are written to the manifest's MP3 and clip paths, with speaker turns under `PodcastDataset/diarization/` and clip QA/alignment in `PodcastDataset/clip_metadata.csv`.
-=======
-# mini_project_123
-mini project frontend
->>>>>>> target/main

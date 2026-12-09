@@ -80,3 +80,41 @@ export interface AnalysisViewResult {
   detection: AnalysisResponse['detection']
   audioMetadata?: AnalysisResponse['audio_metadata']
 }
+
+export interface DetectionHistoryRecord {
+  detection_id: string
+  timestamp_utc: string
+  classification: Authenticity
+  bona_fide_score: number
+  spoof_score: number
+  confidence: number
+  model_version: string
+  input_source: 'file_upload' | 'live_microphone'
+  processing_duration_ms: number
+  filename: string | null
+}
+
+export interface DetectionHistoryPage {
+  items: DetectionHistoryRecord[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export interface LivePrediction {
+  type: 'prediction'
+  detection_id: string
+  timestamp_utc: string
+  sequence: number
+  classification: Authenticity
+  bona_fide_score: number
+  spoof_score: number
+  confidence: number
+  model_version: string
+  input_source: 'live_microphone'
+  processing_duration_ms: number
+  inference_latency_ms: number
+  audio_quality: { status: string; rms: number; peak: number; clipped_fraction: number; details: string[] }
+  device: string
+  history_saved: boolean
+}
